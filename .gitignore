@@ -1,1 +1,14 @@
 node_modules/
+
+# Editor
+.vscode/
+
+# Metadatos del sistema
+*Zone.Identifier
+.DS_Store
+Thumbs.db
+
+# Variables de entorno y logs
+.env
+.env.*
+*.log
