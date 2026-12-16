@@ -1,15 +1,3 @@
-<!ENTITY acc "Acción">
-<!ENTITY com "Comedia">
-<!ENTITY drm "Drama">
-<!ENTITY ter "Terror">
-<!ENTITY sfi "Ciencia Ficción">
-<!ENTITY rom "Romance">
-<!ENTITY ani "Animación">
-<!ENTITY thr "Suspense">
-<!ENTITY doc "Documental">
-<!ENTITY mus "Musical">
-<!ENTITY bel "Bélica">
-
 <!ELEMENT movies (movie+)>
 <!ELEMENT movie (title, year, director+, summary, actor+, script+, photo*, music*, genre+, duration, ytId, rating)>
 
