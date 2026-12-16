@@ -1,9 +1,6 @@
 // Cargo la función animate() de Motion
 // const { animate } = Motion;
-// Elimino porque añadí la animacion de carga, animate() se carga en dentro de script en el XSLT
-
-// Incio AOS (fadeIn al hacer scroll)
-AOS.init();
+// Elimino porque añadí la animacion de carga, animate() se carga en dentro de script en index.html
 
 // Cargar la API de YouTube
 var tag = document.createElement("script");
@@ -12,6 +9,7 @@ var firstScriptTag = document.getElementsByTagName("script")[0];
 firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
 var player;
+const contenedorVideo = document.getElementById("container-video");
 
 function onYouTubeIframeAPIReady() {
   player = new YT.Player("video", {
@@ -34,37 +32,6 @@ function onYouTubeIframeAPIReady() {
     },
   });
 }
-
-const botonesPlay = document.querySelectorAll(".play-trailer");
-const contenedorVideo = document.getElementById("container-video");
-
-botonesPlay.forEach(function (btn) {
-  btn.addEventListener("click", async function () {
-    const idDelVideo = btn.getAttribute("data-video-id");
-
-    if (idDelVideo) {
-      // Se carga el video en silencio
-      player.loadVideoById(idDelVideo);
-      player.pauseVideo(); // Se evita que se reproduzca antes de verse a pantalla completa
-
-      // Se le añade la clase que lo pone en "falsa pantalla completa"
-      contenedorVideo.classList.add("video-expandido");
-
-      // MOTION
-      // Se usa await para que JavaScript espere a que Motion termine de animar
-      await animate(
-        contenedorVideo,
-        { opacity: [0, 1], scale: [0.8, 1] },
-        { duration: 0.5, easing: "ease-out" },
-      ).finished;
-
-      // Cuando ha acabado la animacion de MOTION empieza el video
-      player.playVideo();
-      iniciarBarraProgreso();
-      document.body.style.overflow = "hidden";
-    }
-  });
-});
 
 function volver() {
   contenedorVideo.classList.remove("video-expandido");
@@ -160,7 +127,136 @@ pause.addEventListener("click", function () {
   }
 });
 
-document.addEventListener("DOMContentLoaded", () => {
+// ---------- Datos: se leen del XML y se pintan las tarjetas ----------
+
+async function cargarPeliculas() {
+  const respuesta = await fetch("data/pickamovie.xml");
+  if (!respuesta.ok) {
+    throw new Error(`No se pudo cargar el XML (${respuesta.status})`);
+  }
+
+  const xml = new DOMParser().parseFromString(await respuesta.text(), "application/xml");
+  if (xml.querySelector("parsererror")) {
+    throw new Error("El XML está mal formado");
+  }
+
+  return Array.from(xml.querySelectorAll("movies > movie"), (movie) => {
+    const texto = (etiqueta) => movie.querySelector(etiqueta)?.textContent ?? "";
+    const lista = (etiqueta) =>
+      Array.from(movie.querySelectorAll(etiqueta), (nodo) => nodo.textContent);
+
+    return {
+      poster: movie.getAttribute("poster"),
+      titulo: texto("title"),
+      anio: texto("year"),
+      director: texto("director"),
+      resumen: texto("summary"),
+      actores: lista("actor"),
+      guion: lista("script"),
+      foto: lista("photo"),
+      musica: lista("music"),
+      generos: lista("genre"),
+      ytId: texto("ytId"),
+      nota: texto("rating"),
+    };
+  });
+}
+
+function crearTarjeta(pelicula) {
+  const plantilla = document.getElementById("plantilla-tarjeta");
+  const tarjeta = plantilla.content.firstElementChild.cloneNode(true);
+  const poner = (selector, valor) => {
+    tarjeta.querySelector(selector).textContent = valor;
+  };
+  const enumerar = (nombres) => (nombres.length ? `${nombres.join(", ")}.` : "");
+
+  poner(".puntuacion", pelicula.nota);
+  poner(".movie-title", `${pelicula.titulo} (${pelicula.anio})`);
+  poner(".truncar", pelicula.resumen);
+  poner(".director", `${pelicula.director}.`);
+  poner(".casting", enumerar(pelicula.actores));
+  poner(".guion", enumerar(pelicula.guion));
+  poner(".foto-musica", `${pelicula.foto.join(", ")} / ${pelicula.musica.join(", ")}`);
+
+  const img = tarjeta.querySelector("img");
+  img.src = pelicula.poster;
+  img.alt = pelicula.titulo;
+  tarjeta.querySelector(".play-trailer").dataset.videoId = pelicula.ytId;
+
+  return tarjeta;
+}
+
+function pintarLista(nombre, peliculas) {
+  const contenedor = document.querySelector(`[data-lista="${nombre}"]`);
+  contenedor.append(...peliculas.map(crearTarjeta));
+}
+
+function pintarPeliculas(peliculas) {
+  const maestras = peliculas.filter((p) => Number(p.nota) >= 8);
+
+  pintarLista("todas", peliculas);
+  // Puntuación >= 8, de mayor a menor
+  pintarLista(
+    "maestras",
+    maestras.toSorted((a, b) => b.nota - a.nota),
+  );
+  // Las 15 más recientes
+  pintarLista("novedades", peliculas.toSorted((a, b) => b.anio - a.anio).slice(0, 15));
+  pintarLista("generos", peliculas);
+
+  // En la sección de géneros cada tarjeta necesita saber los suyos para filtrar
+  document.querySelectorAll('[data-lista="generos"] .card').forEach((tarjeta, i) => {
+    tarjeta.dataset.genre = peliculas[i].generos.join(", ");
+  });
+}
+
+function pintarCifras(peliculas) {
+  const total = peliculas.length;
+  const media = peliculas.reduce((suma, p) => suma + Number(p.nota), 0) / total;
+  const maestras = peliculas.filter((p) => Number(p.nota) >= 8).length;
+
+  document.getElementById("media-criticos").textContent = Math.round(media * 100) / 100;
+  document.getElementById("barra-criticos").style.width = `${Math.round(media * 100) / 10}%`;
+  document.getElementById("total-peliculas").textContent = total;
+  document.getElementById("porcentaje-maestras").textContent =
+    `${Math.round((maestras / total) * 1000) / 10}%`;
+}
+
+// ---------- Trailers y carruseles ----------
+
+function iniciarTrailers() {
+  const botonesPlay = document.querySelectorAll(".play-trailer");
+
+  botonesPlay.forEach(function (btn) {
+    btn.addEventListener("click", async function () {
+      const idDelVideo = btn.getAttribute("data-video-id");
+
+      if (idDelVideo) {
+        // Se carga el video en silencio
+        player.loadVideoById(idDelVideo);
+        player.pauseVideo(); // Se evita que se reproduzca antes de verse a pantalla completa
+
+        // Se le añade la clase que lo pone en "falsa pantalla completa"
+        contenedorVideo.classList.add("video-expandido");
+
+        // MOTION
+        // Se usa await para que JavaScript espere a que Motion termine de animar
+        await animate(
+          contenedorVideo,
+          { opacity: [0, 1], scale: [0.8, 1] },
+          { duration: 0.5, easing: "ease-out" },
+        ).finished;
+
+        // Cuando ha acabado la animacion de MOTION empieza el video
+        player.playVideo();
+        iniciarBarraProgreso();
+        document.body.style.overflow = "hidden";
+      }
+    });
+  });
+}
+
+function iniciarCarruseles() {
   const exploraTitle = document.getElementById("explora-title");
   let offsetCalculado = exploraTitle ? exploraTitle.getBoundingClientRect().left - 16 : 0;
 
@@ -228,4 +324,41 @@ document.addEventListener("DOMContentLoaded", () => {
       swiperCategorias.slideTo(0); // Volver al inicio del carrusel
     });
   });
-});
+}
+
+// ---------- Arranque ----------
+
+// Se desvanece la pantalla de carga y se elimina
+async function quitarCarga() {
+  if (document.readyState !== "complete") {
+    await new Promise((resolve) => window.addEventListener("load", resolve, { once: true }));
+  }
+
+  const loaderContainer = document.getElementById("loader-container");
+  await animate(loaderContainer, { opacity: 0 }, { duration: 0.5, ease: "easeIn" }).finished;
+
+  animacionClaqueta.stop();
+  loaderContainer.remove();
+}
+
+async function iniciar() {
+  try {
+    const peliculas = await cargarPeliculas();
+    pintarPeliculas(peliculas);
+    pintarCifras(peliculas);
+
+    // Todo esto necesita que las tarjetas ya existan
+    iniciarCarruseles();
+    iniciarTrailers();
+  } catch (error) {
+    console.error(error);
+    document.querySelector("#explora .subtitle").textContent =
+      "No se han podido cargar las películas. Prueba a recargar la página.";
+  }
+
+  // Incio AOS (fadeIn al hacer scroll)
+  AOS.init();
+  quitarCarga();
+}
+
+iniciar();
